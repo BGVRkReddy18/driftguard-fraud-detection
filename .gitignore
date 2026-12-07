@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+*.csv
+!results/*.csv
+artifacts/*.joblib
+results/arrays/
+.venv/
+.DS_Store

@@ -1,0 +1,26 @@
+# 1) put creditcard.csv in ./data   2) docker compose run --rm train   3) docker compose up
+services:
+  train:
+    build: .
+    command: python -m driftguard.train --data /app/data/creditcard.csv --out /app/artifacts
+    volumes: ["./data:/app/data", "./artifacts:/app/artifacts"]
+    profiles: ["train"]
+
+  api:
+    build: .
+    ports: ["8000:8000"]
+    volumes: ["./artifacts:/app/artifacts:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 5
+
+  dashboard:
+    build: .
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501
+    ports: ["8501:8501"]
+    environment:
+      DG_API_URL: http://api:8000      # dashboard -> API over HTTP, like a real client
+    volumes: ["./data:/app/data:ro", "./artifacts:/app/artifacts:ro"]
+    depends_on:
+      api: {condition: service_healthy}

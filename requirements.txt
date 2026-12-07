@@ -1,0 +1,18 @@
+# core model
+numpy>=1.24
+pandas>=2.0
+scipy>=1.10
+scikit-learn>=1.2
+lightgbm>=4.0
+river>=0.19        # shims in driftguard/compat.py also cover older releases
+joblib>=1.3
+matplotlib>=3.7
+# serving + dashboard
+fastapi>=0.110
+uvicorn[standard]>=0.29
+streamlit>=1.40
+plotly>=5.20
+requests>=2.31
+# dev
+pytest>=7.0
+httpx>=0.27
