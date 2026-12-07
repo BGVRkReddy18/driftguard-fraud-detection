@@ -7,6 +7,11 @@ before losses pile up.
 It is a complete, runnable system: training pipeline → REST API → live monitoring dashboard,
 packaged with Docker, tests and CI.
 
+**🔴 Live demo:** [open the dashboard](https://driftguard-fraud-detection-e3xynukozz2no7odf2a8vh.streamlit.app/)
+— pick a scenario and press **Start** (the model trains for ~30 s when the app wakes up).
+
+[![CI](https://github.com/BGVRkReddy18/driftguard-fraud-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/BGVRkReddy18/driftguard-fraud-detection/actions/workflows/ci.yml)
+
 ![Dashboard](docs/dashboard.png)
 
 ---
