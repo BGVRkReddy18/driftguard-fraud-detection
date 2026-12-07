@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -22,17 +23,43 @@ from driftguard.data import load_ulb            # noqa: E402
 from driftguard.replay import Replayer, ApiClient   # noqa: E402
 from driftguard.service import FraudService     # noqa: E402
 
-MODEL = os.environ.get("DG_MODEL", "artifacts/model.joblib")
-META = os.path.join(os.path.dirname(MODEL), "metadata.json")
-DATA = os.environ.get("DG_DATA", "creditcard.csv")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODEL = os.environ.get("DG_MODEL", os.path.join(ROOT, "artifacts", "model.joblib"))
 API = os.environ.get("DG_API_URL")
+DEMO_DATA = os.path.join(ROOT, "demo", "demo_transactions.csv.gz")
+DEMO_META = os.path.join(ROOT, "demo", "demo_meta.json")
+
+
+def _first_existing(*paths):
+    return next((p for p in paths if p and os.path.exists(p)), None)
+
+
+# full dataset if available, otherwise the small demo file shipped with the repo (cloud demo)
+DATA = _first_existing(os.environ.get("DG_DATA"), os.path.join(ROOT, "data", "creditcard.csv"),
+                       os.path.join(ROOT, "creditcard.csv"))
+DEMO = DATA is None
+if DEMO:
+    DATA = DEMO_DATA
 
 st.set_page_config(page_title="DriftGuard · Fraud Monitor", page_icon="🛡️", layout="wide")
 
 
 @st.cache_data(show_spinner="Loading transactions…")
-def data(path):
-    return load_ulb(path)
+def data(path, demo):
+    # the demo file is already de-duplicated and time-ordered; keep its row order exactly
+    return load_ulb(path, drop_duplicates=not demo)
+
+
+@st.cache_resource(show_spinner="Training the model on the historical transactions (about 30 s)…")
+def demo_model(path, train_rows):
+    """Cloud demo: train at start-up instead of shipping a pickled model (library-version safe)."""
+    from driftguard.data import FEATURES
+    hist = data(path, True).iloc[:train_rows]
+    svc = FraudService.train(hist[FEATURES].to_numpy(float), hist["Class"].to_numpy(int), FEATURES,
+                             log=lambda *a: None)
+    out = os.path.join(tempfile.gettempdir(), "driftguard_demo_model.joblib")
+    svc.save(out)
+    return out, {"model_version": svc.version, "train_rows": train_rows, "validation": svc.validation}
 
 
 def missing(msg):
@@ -41,13 +68,18 @@ def missing(msg):
 
 
 if not os.path.exists(DATA):
-    missing(f"Dataset not found at `{DATA}`. Download creditcard.csv from Kaggle (see README).")
-if not API and not os.path.exists(MODEL):
-    missing(f"No trained model at `{MODEL}`. Run `python -m driftguard.train` first.")
-
-meta = json.load(open(META)) if os.path.exists(META) else {}
-df = data(DATA)
-train_rows = meta.get("train_rows", int(0.3 * len(df)))
+    missing("No data found. Put creditcard.csv in `data/` (see README).")
+df = data(DATA, DEMO)
+if DEMO:
+    train_rows = json.load(open(DEMO_META))["train_rows"]
+    if not API:
+        MODEL, meta = demo_model(DATA, train_rows)
+else:
+    if not API and not os.path.exists(MODEL):
+        missing(f"No trained model at `{MODEL}`. Run `python -m driftguard.train` first.")
+    META = os.path.join(os.path.dirname(MODEL), "metadata.json")
+    meta = json.load(open(META)) if os.path.exists(META) else {}
+    train_rows = meta.get("train_rows", int(0.3 * len(df)))
 
 # ------------------------------------------------------------------ sidebar
 st.sidebar.title("🛡️ DriftGuard")
@@ -57,14 +89,15 @@ scenario = st.sidebar.selectbox("Fraud behaviour", ["sudden", "gradual", "none"]
                                              "gradual": "Changes gradually (simulated)",
                                              "none": "Unchanged (real data as-is)"}.get)
 speed = st.sidebar.select_slider("Transactions per refresh", [200, 500, 1000, 2000, 5000], value=1000)
-max_rows = st.sidebar.select_slider("Transactions to replay", [20000, 50000, 100000, len(df) - train_rows],
-                                    value=100000)
+_opts = sorted({n for n in (20000, 50000, 100000) if n < len(df) - train_rows} | {len(df) - train_rows})
+max_rows = st.sidebar.select_slider("Transactions to replay", _opts, value=min(100000, _opts[-1]))
 delay_h = st.sidebar.slider("Chargeback delay (hours)", 0.0, 12.0, 6.0, 0.5,
                             help="Non-alerted frauds are only confirmed this much later.")
 c1, c2 = st.sidebar.columns(2)
 start = c1.button("▶ Start / reset", type="primary", width="stretch")
 pause = c2.toggle("Pause", value=False)
-st.sidebar.markdown(f"**Mode:** {'REST API at ' + API if API else 'in-process model'}")
+st.sidebar.markdown(f"**Mode:** {'REST API at ' + API if API else 'in-process model'}"
+                    + ("  \n**Data:** demo sample (185k transactions)" if DEMO else ""))
 if meta:
     st.sidebar.markdown(f"**Model:** `{meta.get('model_version')}`  \n"
                         f"Trained on the oldest {meta.get('train_rows', 0):,} transactions  \n"

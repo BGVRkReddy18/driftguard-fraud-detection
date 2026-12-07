@@ -1,0 +1,4 @@
+{
+  "train_rows": 85117,
+  "note": "Oldest 85,117 transactions (training history) + the next 100,000 (live replay), from the ULB credit-card dataset, V-features rounded to 4 decimals."
+}
